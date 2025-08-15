@@ -1,0 +1,234 @@
+# Doomsday Clock Predictor Configuration
+
+# Database Configuration
+database:
+  url: null  # If null, defaults to SQLite in data/doomsday_clock.db
+  pool_size: 10
+  max_overflow: 20
+  echo: false  # Set to true for SQL debugging
+
+# Data Collection Configuration
+data_collection:
+  # Collection schedules (in cron format)
+  schedules:
+    daily: "0 6 * * *"    # 6 AM daily
+    weekly: "0 6 * * 1"   # 6 AM Monday
+    monthly: "0 6 1 * *"  # 6 AM 1st of month
+  
+  # Request settings
+  request_timeout: 30
+  max_retries: 3
+  retry_delay: 5
+  
+  # Rate limiting (requests per minute)
+  rate_limits:
+    default: 60
+    sipri: 30
+    noaa: 120
+    who: 60
+
+# Data Sources Configuration
+data_sources:
+  # Nuclear domain sources
+  nuclear:
+    sipri:
+      enabled: true
+      url: "https://www.sipri.org"
+      schedule: "monthly"
+      priority: "high"
+    
+    fas_nuclear_notebook:
+      enabled: true
+      url: "https://fas.org/issues/nuclear-weapons/status-world-nuclear-forces/"
+      schedule: "monthly" 
+      priority: "high"
+    
+    nti_index:
+      enabled: true
+      url: "https://www.ntiindex.org"
+      schedule: "monthly"
+      priority: "medium"
+  
+  # Climate domain sources
+  climate:
+    noaa_co2:
+      enabled: true
+      url: "https://gml.noaa.gov/dv/iadv/graph.php?code=MLO&program=ccgg&type=ts"
+      schedule: "daily"
+      priority: "high"
+    
+    nasa_climate:
+      enabled: true
+      url: "https://climate.nasa.gov/evidence/"
+      schedule: "weekly"
+      priority: "medium"
+  
+  # Biosecurity domain sources
+  biosecurity:
+    who_don:
+      enabled: true
+      url: "https://www.who.int/emergencies/disease-outbreak-news"
+      schedule: "daily"
+      priority: "high"
+    
+    ghsi:
+      enabled: true
+      url: "https://www.ghsindex.org"
+      schedule: "monthly"
+      priority: "medium"
+  
+  # Technology domain sources
+  technology:
+    ai_index:
+      enabled: false  # Will implement later
+      url: "https://aiindex.stanford.edu"
+      schedule: "monthly"
+      priority: "medium"
+  
+  # Geopolitical domain sources
+  geopolitical:
+    ucdp:
+      enabled: false  # Will implement later
+      url: "https://ucdp.uu.se"
+      schedule: "weekly"
+      priority: "medium"
+
+# Feature Engineering Configuration
+features:
+  # Rolling window sizes (in days)
+  rolling_windows: [7, 30, 90, 365]
+  
+  # Lag periods (in days)
+  lag_periods: [1, 7, 30, 90]
+  
+  # Anomaly detection settings
+  anomaly_detection:
+    method: "isolation_forest"
+    contamination: 0.1
+    
+  # Text processing
+  text_processing:
+    max_features: 1000
+    min_df: 2
+    max_df: 0.8
+
+# Model Configuration
+models:
+  # Time series models
+  time_series:
+    arima:
+      enabled: true
+      auto_arima: true
+      seasonal: true
+    
+    prophet:
+      enabled: true
+      yearly_seasonality: true
+      weekly_seasonality: false
+      daily_seasonality: false
+    
+    lstm:
+      enabled: false  # Requires more ML packages
+      sequence_length: 30
+      hidden_units: 50
+  
+  # Classification models
+  classification:
+    random_forest:
+      enabled: true
+      n_estimators: 100
+      max_depth: 10
+      random_state: 42
+    
+    xgboost:
+      enabled: false  # Will add when XGBoost is available
+      n_estimators: 100
+      max_depth: 6
+      learning_rate: 0.1
+  
+  # Ensemble settings
+  ensemble:
+    enabled: true
+    voting: "soft"
+    weights: "auto"
+
+# API Configuration
+api:
+  host: "0.0.0.0"
+  port: 8000
+  debug: false
+  reload: false
+  
+  # CORS settings
+  cors:
+    allow_origins: ["*"]
+    allow_methods: ["GET", "POST"]
+    allow_headers: ["*"]
+  
+  # Rate limiting
+  rate_limit:
+    enabled: true
+    requests_per_minute: 100
+
+# Logging Configuration
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  
+  # File logging
+  file:
+    enabled: true
+    path: "logs/doomsday_clock.log"
+    max_size_mb: 100
+    backup_count: 5
+  
+  # Database logging
+  database:
+    enabled: true
+    level: "WARNING"  # Only log warnings and errors to database
+
+# Alert Configuration
+alerts:
+  enabled: true
+  
+  # Severity thresholds
+  thresholds:
+    anomaly_score: 0.8
+    risk_increase: 0.2
+    prediction_confidence: 0.9
+  
+  # Notification settings (placeholder for future implementation)
+  notifications:
+    email:
+      enabled: false
+      smtp_server: null
+      recipients: []
+    
+    webhook:
+      enabled: false
+      url: null
+
+# Performance Configuration
+performance:
+  # Caching
+  cache:
+    enabled: true
+    backend: "memory"  # memory, redis
+    ttl_seconds: 3600
+  
+  # Parallel processing
+  parallel:
+    enabled: true
+    max_workers: 4
+  
+  # Memory management
+  memory:
+    max_data_points: 100000
+    cleanup_interval_hours: 24
+
+# Development and Debug Settings
+development:
+  debug: false
+  profiling: false
+  mock_data: false
+  skip_external_calls: false
