@@ -54,8 +54,9 @@ data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Model artifacts
-models/
+# Model artifacts (saved models, not source code)
+models/*.pkl
+models/*.joblib
 *.pkl
 *.joblib
 

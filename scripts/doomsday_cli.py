@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.database import init_database, get_db_session, get_db_stats
 from src.database.models import DoomsdayClockHistory, RiskFactorHistory
 from src.collectors import DoomsdayClockHistoricalCollector
+from src.processors import FeatureEngineeringPipeline
+from src.models.pipeline import ModelPipeline
 from src.utils import setup_logging, get_logger
 from src.config import get_settings
 
@@ -267,6 +269,226 @@ def config(ctx):
         
     except Exception as e:
         click.echo(f"❌ Failed to show configuration: {e}")
+        sys.exit(1)
+
+
+@cli.command()
+@click.option('--save-to-db', is_flag=True, help='Save features to database')
+@click.pass_context
+def generate_features(ctx, save_to_db):
+    """Generate features for machine learning"""
+    try:
+        click.echo("🔧 Generating features from historical data...")
+        
+        pipeline = FeatureEngineeringPipeline()
+        features_df = pipeline.create_features(save_to_db=save_to_db)
+        
+        click.echo(f"✅ Generated {len(features_df.columns)} features from {len(features_df)} samples")
+        
+        # Show feature summary
+        if ctx.obj.get('verbose'):
+            click.echo("\n📊 Feature Summary:")
+            feature_categories = {}
+            for col in features_df.columns:
+                if 'risk' in col:
+                    category = 'Risk Scores'
+                elif 'rolling' in col:
+                    category = 'Rolling Statistics'
+                elif 'lag' in col:
+                    category = 'Lag Features'
+                elif 'trend' in col or 'volatility' in col:
+                    category = 'Temporal Patterns'
+                elif 'interaction' in col:
+                    category = 'Interactions'
+                else:
+                    category = 'Other'
+                
+                if category not in feature_categories:
+                    feature_categories[category] = 0
+                feature_categories[category] += 1
+            
+            for category, count in feature_categories.items():
+                click.echo(f"  {category}: {count} features")
+        
+        if save_to_db:
+            click.echo("💾 Features saved to database")
+        
+    except Exception as e:
+        click.echo(f"❌ Feature generation failed: {e}")
+        sys.exit(1)
+
+
+@cli.command()
+@click.option('--models', multiple=True, help='Specific models to train')
+@click.option('--no-save', is_flag=True, help='Do not save models to disk')
+@click.option('--evaluate', is_flag=True, help='Evaluate models after training')
+@click.pass_context
+def train_models(ctx, models, no_save, evaluate):
+    """Train machine learning models"""
+    try:
+        click.echo("🤖 Training machine learning models...")
+        
+        pipeline = ModelPipeline()
+        
+        # Train models
+        models_to_train = list(models) if models else None
+        save_models = not no_save
+        
+        if models_to_train:
+            click.echo(f"Training specific models: {', '.join(models_to_train)}")
+        else:
+            click.echo("Training all available models...")
+        
+        training_results = pipeline.train_all_models(
+            models_to_train=models_to_train,
+            save_models=save_models
+        )
+        
+        # Display results
+        successful_models = []
+        failed_models = []
+        
+        click.echo("\n📊 Training Results:")
+        for model_name, metrics in training_results.items():
+            if 'error' in metrics:
+                click.echo(f"❌ {model_name}: FAILED - {metrics['error']}")
+                failed_models.append(model_name)
+            else:
+                click.echo(f"✅ {model_name}: SUCCESS")
+                successful_models.append(model_name)
+                
+                if ctx.obj.get('verbose'):
+                    for metric_name, value in metrics.items():
+                        if isinstance(value, (int, float)):
+                            click.echo(f"   {metric_name}: {value:.4f}")
+        
+        click.echo(f"\n🎯 Summary: {len(successful_models)} successful, {len(failed_models)} failed")
+        
+        # Show best model
+        if successful_models:
+            best_model, best_metrics = pipeline.get_best_model()
+            if best_model:
+                click.echo(f"🏆 Best model: {best_model}")
+        
+        # Evaluate if requested
+        if evaluate and successful_models:
+            click.echo("\n📈 Evaluating models...")
+            evaluation_results = pipeline.evaluate_models()
+            
+            for model_name, eval_metrics in evaluation_results.items():
+                if 'error' not in eval_metrics:
+                    r2 = eval_metrics.get('r2', 'N/A')
+                    rmse = eval_metrics.get('rmse', 'N/A')
+                    click.echo(f"  {model_name}: R² = {r2:.3f}, RMSE = {rmse:.3f}")
+        
+    except Exception as e:
+        click.echo(f"❌ Model training failed: {e}")
+        sys.exit(1)
+
+
+@cli.command()
+@click.option('--model', default='best', help='Model to use for prediction')
+@click.option('--steps', default=1, help='Number of steps ahead to predict')
+@click.option('--ensemble', is_flag=True, help='Use ensemble prediction')
+@click.pass_context
+def predict(ctx, model, steps, ensemble):
+    """Make predictions with trained models"""
+    try:
+        pipeline = ModelPipeline()
+        
+        # Load latest models
+        click.echo("📥 Loading trained models...")
+        loaded_models = pipeline.load_latest_models()
+        
+        if not any(loaded_models.values()):
+            click.echo("❌ No trained models found. Run 'train-models' first.")
+            sys.exit(1)
+        
+        loaded_count = sum(loaded_models.values())
+        click.echo(f"✅ Loaded {loaded_count} trained models")
+        
+        if ensemble:
+            click.echo("🔮 Making ensemble prediction...")
+            try:
+                result = pipeline.create_ensemble_prediction(steps_ahead=steps)
+                
+                pred_value = result['predictions'][0] if result['predictions'] else 'N/A'
+                confidence = result.get('confidence', 'N/A')
+                
+                click.echo(f"\n🎯 Ensemble Prediction:")
+                click.echo(f"   Predicted minutes to midnight: {pred_value:.2f}")
+                click.echo(f"   Confidence: {confidence:.3f}")
+                click.echo(f"   Component models: {', '.join(result['component_models'])}")
+                
+            except Exception as e:
+                click.echo(f"❌ Ensemble prediction failed: {e}")
+                sys.exit(1)
+        
+        else:
+            # Single model prediction
+            if model == 'best':
+                best_model, _ = pipeline.get_best_model()
+                if not best_model:
+                    click.echo("❌ No best model found")
+                    sys.exit(1)
+                model_name = best_model
+            else:
+                model_name = model
+            
+            click.echo(f"🔮 Making prediction with {model_name}...")
+            
+            try:
+                result = pipeline.predict(model_name, steps_ahead=steps)
+                
+                pred_value = result['predictions'][0] if result['predictions'] else 'N/A'
+                confidence = result.get('confidence', 'N/A')
+                
+                click.echo(f"\n🎯 Prediction from {model_name}:")
+                click.echo(f"   Predicted minutes to midnight: {pred_value:.2f}")
+                click.echo(f"   Confidence: {confidence:.3f}")
+                click.echo(f"   Steps ahead: {steps}")
+                
+            except Exception as e:
+                click.echo(f"❌ Prediction failed: {e}")
+                sys.exit(1)
+        
+    except Exception as e:
+        click.echo(f"❌ Prediction system failed: {e}")
+        sys.exit(1)
+
+
+@cli.command()
+@click.pass_context
+def model_summary(ctx):
+    """Show summary of all models"""
+    try:
+        pipeline = ModelPipeline()
+        
+        # Load models
+        loaded_models = pipeline.load_latest_models()
+        summary = pipeline.get_model_summary()
+        
+        click.echo("🤖 Model Summary")
+        click.echo("=" * 50)
+        click.echo(f"Total models: {summary['total_models']}")
+        click.echo(f"Trained models: {summary['trained_models']}")
+        
+        click.echo("\n📊 Model Details:")
+        
+        for name, details in summary['model_details'].items():
+            status = "✅ TRAINED" if details['is_trained'] else "❌ NOT TRAINED"
+            click.echo(f"\n{name}: {status}")
+            click.echo(f"  Type: {details['model_type']}")
+            click.echo(f"  Features: {details['num_features']}")
+            
+            performance = details.get('performance', {})
+            if performance and isinstance(performance, dict):
+                for metric, value in performance.items():
+                    if isinstance(value, (int, float)) and not metric.startswith('cv_'):
+                        click.echo(f"  {metric}: {value:.4f}")
+        
+    except Exception as e:
+        click.echo(f"❌ Failed to get model summary: {e}")
         sys.exit(1)
 
 
